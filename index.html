@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Входящие заявки</title>
+  <style>
+    body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+    textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; padding: .5rem; font: inherit; }
+    button { padding: .4rem .8rem; font: inherit; }
+    pre { white-space: pre-wrap; }
+    #notice { color: #555; }
+    #notice.error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Входящие заявки</h1>
+  <form>
+    <label for="message">Текст заявки</label>
+    <textarea id="message" rows="4"></textarea>
+    <button type="submit">Разобрать заявку</button>
+  </form>
+  <section id="result" aria-live="polite" hidden>
+    <p id="notice"></p>
+    <p id="topic-line">Тема: <strong id="topic"></strong></p>
+    <div id="draft-block">
+      <p>Черновик ответа:</p>
+      <pre id="draft"></pre>
+    </div>
+  </section>
+  <script type="module">
+    const form = document.querySelector("form");
+    const message = document.querySelector("#message");
+    const button = form.querySelector("button");
+    const result = document.querySelector("#result");
+    const notice = document.querySelector("#notice");
+    const topicLine = document.querySelector("#topic-line");
+    const topic = document.querySelector("#topic");
+    const draftBlock = document.querySelector("#draft-block");
+    const draft = document.querySelector("#draft");
+
+    const TOPIC_LABELS = { delivery: "Доставка", pricing: "Цена и оплата", other: "Другое" };
+
+    function showReady(data) {
+      notice.textContent = "";
+      notice.classList.remove("error");
+      topic.textContent = TOPIC_LABELS[data.topic] ?? data.topic;
+      draft.textContent = data.draft;
+      topicLine.hidden = false;
+      draftBlock.hidden = false;
+      result.hidden = false;
+    }
+
+    function showFailure(text, isError = false) {
+      notice.textContent = text;
+      notice.classList.toggle("error", isError);
+      topic.textContent = "";
+      draft.textContent = "";
+      topicLine.hidden = true;
+      draftBlock.hidden = true;
+      result.hidden = false;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (message.value.trim() === "") {
+        showFailure("Введите текст заявки.", true);
+        return;
+      }
+      button.disabled = true;
+      try {
+        const reply = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: message.value }),
+        });
+        const data = await reply.json();
+        if (data.status === "ready") {
+          showReady(data);
+        } else if (data.status === "manual_review") {
+          showFailure("Не удалось разобрать заявку автоматически — нужен ручной разбор.");
+        } else if (data.status === "invalid_input") {
+          showFailure("Заявка пустая или имеет неверный формат.", true);
+        } else {
+          showFailure("Неожиданный ответ сервера. Разберите заявку вручную.", true);
+        }
+      } catch {
+        showFailure("Сервер недоступен. Разберите заявку вручную.", true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
